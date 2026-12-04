@@ -177,7 +177,10 @@
     return !(bz || busy(b, date)).some((r) => r[0] < t + dur && r[1] > t);
   }
   const unassignedRanges = (date) => DB.appts.filter((a) => !a.barber_id && a.date === date && a.status !== 'cancelada').map((a) => [a.start, a.end]);
+  // Sin barberos dados de alta: la barbería agenda con su propio horario (una cita a la vez) y queda por asignar
+  const NOBODY = { id: 0, schedule: null, break_start: null, break_end: null };
   function anySlots(date, barbers = activeBarbers(), svc = 'corte') {
+    if (!barbers.length) return daySlots(NOBODY, date, svc).filter((s) => s.free);
     if (!barbers.length) return [];
     const dur = Math.max(5, +S().default_duration || 30);
     const bz = {}, cands = new Set();
@@ -299,7 +302,7 @@
       return {
         ok: true,
         days: bookingDates().map((d, i) => {
-          const off = b ? !win(b, d) : !activeBarbers().some((x) => win(x, d));
+          const off = b ? !win(b, d) : activeBarbers().length ? !activeBarbers().some((x) => win(x, d)) : !win(NOBODY, d);
           const dt = parse(d);
           return { date: d, dow: i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : DIAS_C[dt.getDay()], dshort: DIAS_C[dt.getDay()], day: dt.getDate(), month: MESES_C[dt.getMonth()], long: fechaLarga(d), off, count: off ? 0 : (b ? available(b, d, svc).length : anySlots(d, activeBarbers(), svc).length) };
         }),
@@ -338,7 +341,7 @@
       let b = null, dur;
       if (id === 0) {
         if (!anySlots(date, activeBarbers(), svc).some((s) => s.min === min)) fail('Ese horario se acaba de ocupar. Elige otro, por favor.');
-        if (S().any_mode === 'manual') dur = serviceDur({}, svc);
+        if (S().any_mode === 'manual' || !activeBarbers().length) dur = serviceDur({}, svc);
         else { b = leastBusy(date, min, activeBarbers(), svc); if (!b) fail('Ese horario se acaba de ocupar. Elige otro, por favor.'); dur = serviceDur(b, svc); }
       } else {
         b = DB.barbers.find((x) => x.id === id && x.active && !x.archived);
@@ -525,7 +528,7 @@
     }),
     bookBoot: () => {
       const list = activeBarbers().map((b) => ({ ...barberPublic(b), next: nextAvail(b) }));
-      if (list.length > 1 && S().allow_any === '1') list.unshift({ ...anyBarber(), next: nextAvail(null) });
+      if (!list.length || (list.length > 1 && S().allow_any === '1')) list.unshift({ ...anyBarber(), next: nextAvail(null) });
       return {
         barbers: list, shop: S().shop_name, tagline: S().tagline, address: S().address, phone: S().phone, whatsapp: waNum(S().whatsapp),
         hours: shopSchedule(), lead: +S().min_notice || 30, heroImage: S().hero_image || null, maps: S().maps_url || '', coords: S().maps_coords || '', home: 'index.html', admin: 'admin.html',
